@@ -12,3 +12,9 @@ public struct ServerError: Error, CustomStringConvertible {
 
     public var description: String { "Received an error from the server: \(serverMessage)" }
 }
+
+/// Thrown when a message is scheduled for sending without any recipients.
+@DebugDescription
+public struct MissingRecipientsError: Error, CustomStringConvertible {
+    public var description: String { "At least one recipient is required to send a message." }
+}

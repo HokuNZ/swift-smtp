@@ -1,5 +1,6 @@
 fileprivate import Dispatch
 import Foundation
+public import struct Foundation.Data
 public import NIO
 import NIOExtras
 import NIOSSL
@@ -151,6 +152,44 @@ public final class Mailer: Sendable {
     /// - Parameter email: The email to send.
     public func send(_ email: Email) async throws {
         try await send(email).get()
+    }
+
+    /// Schedules a pre-built RFC 2822 message payload for delivery, using the given SMTP envelope.
+    ///
+    /// Use this overload when the caller already owns the canonical RFC 2822 bytes for the message, e.g. when the same bytes
+    /// must be delivered to SMTP `DATA` and stored verbatim via IMAP `APPEND`, when the message has been DKIM-signed and
+    /// must not be re-serialised, or when forwarding a message retrieved from another mail store.
+    ///
+    /// The SMTP envelope (`from` / `to`) is independent of the RFC 2822 `From:` / `To:` headers. Pass the actual SMTP envelope
+    /// here — typically including any BCC recipients that do not appear in the headers.
+    ///
+    /// The encoder applies dot-stuffing per RFC 5321 §4.5.2 and adds a trailing `<CRLF>` to the payload before the
+    /// `<CRLF>.<CRLF>` terminator if the payload does not already end with one. Bare LFs in the payload pass through
+    /// unchanged — strict servers may reject such payloads.
+    ///
+    /// - Parameters:
+    ///   - messageData: The full RFC 2822 message bytes (headers, blank line, body). Caller is responsible for content; this method does not validate or transform the headers.
+    ///   - from: The envelope sender (used for `MAIL FROM`).
+    ///   - to: The envelope recipients (used for `RCPT TO`). Must be non-empty.
+    /// - Returns: A future that will complete with the result of sending the message. Fails immediately with `MissingRecipientsError` if `to` is empty.
+    public func send(_ messageData: Data, from: String, to: Array<String>) -> EventLoopFuture<Void> {
+        guard !to.isEmpty else {
+            return group.next().makeFailedFuture(MissingRecipientsError())
+        }
+        return _sendFuture(for: SendJob(sender: from, recipients: to, payload: .rawData(messageData)))
+    }
+
+    /// Schedules a pre-built RFC 2822 message payload for delivery, using the given SMTP envelope.
+    ///
+    /// See ``send(_:from:to:)-9z6kg`` for the design rationale and contract; this is the async-throwing variant.
+    ///
+    /// - Parameters:
+    ///   - messageData: The full RFC 2822 message bytes (headers, blank line, body).
+    ///   - from: The envelope sender (used for `MAIL FROM`).
+    ///   - to: The envelope recipients (used for `RCPT TO`). Must be non-empty.
+    /// - Throws: `MissingRecipientsError` if `to` is empty; otherwise any error that occurs during sending.
+    public func send(_ messageData: Data, from: String, to: Array<String>) async throws {
+        try await send(messageData, from: from, to: to).get()
     }
 }
 

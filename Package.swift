@@ -27,9 +27,6 @@ let package = Package(
         .library(
             name: "SwiftSMTP",
             targets: ["SwiftSMTP"]),
-        .library(
-            name: "SwiftSMTPVapor",
-            targets: ["SwiftSMTPVapor"]),
     ],
     dependencies: [
         // Dependencies declare other packages that this package depends on.
@@ -38,7 +35,6 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio", from: "2.78.0"),
         .package(url: "https://github.com/apple/swift-nio-extras", from: "1.24.0"),
         .package(url: "https://github.com/apple/swift-nio-ssl", from: "2.29.0"),
-        .package(url: "https://github.com/vapor/vapor", from: "4.111.0"),
     ],
     targets: [
         // Targets are the basic building blocks of a package. A target can define a module or a test suite.
@@ -53,13 +49,6 @@ let package = Package(
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
             ],
             swiftSettings: swiftSettings),
-        .target(
-            name: "SwiftSMTPVapor",
-            dependencies: [
-                .product(name: "Vapor", package: "vapor"),
-                "SwiftSMTP",
-            ],
-            swiftSettings: swiftSettings),
         .executableTarget(
             name: "SwiftSMTPCLI",
             dependencies: [
@@ -70,10 +59,6 @@ let package = Package(
         .testTarget(
             name: "SwiftSMTPTests",
             dependencies: ["SwiftSMTP"],
-            swiftSettings: swiftSettings),
-        .testTarget(
-            name: "SwiftSMTPVaporTests",
-            dependencies: ["SwiftSMTPVapor"],
             swiftSettings: swiftSettings),
     ]
 )

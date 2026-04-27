@@ -111,6 +111,8 @@ final class SMTPHandler: ChannelInboundHandler {
             switch sendJob.payload {
             case .email(let email):
                 send(command: .transferData(date: Date(), email: email))
+            case .rawData(let messageData):
+                send(command: .transferRawData(messageData))
             }
             state = .mailDataSent
         case .mailDataSent:

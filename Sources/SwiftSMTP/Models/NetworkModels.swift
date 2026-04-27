@@ -1,3 +1,4 @@
+internal import struct Foundation.Data
 internal import struct Foundation.Date
 
 enum SMTPRequest: Sendable {
@@ -10,6 +11,7 @@ enum SMTPRequest: Sendable {
     case recipient(String)
     case data
     case transferData(date: Date, email: Email)
+    case transferRawData(Data)
     case quit
 }
 
@@ -19,6 +21,7 @@ typealias SMTPResponse = Result<(Int, String), ServerError>
 struct SendJob: Sendable {
     enum Payload: Sendable {
         case email(Email)
+        case rawData(Data)
     }
 
     var sender: String

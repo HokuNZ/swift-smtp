@@ -65,6 +65,24 @@ struct SMTPRequestEncoder: MessageToByteEncoder {
         return Data(text.utf8).base64EncodedString(options: base64EncodingOptions)
     }
 
+    private func endsWithCRLF(_ data: Data) -> Bool {
+        data.last == 0x0A && data.dropLast().last == 0x0D
+    }
+
+    /// Writes `data` to `out`, doubling any `.` byte that appears at the start of a line.
+    /// Per RFC 5321 §4.5.2 — the receiving server strips the leading dot to recover the original payload.
+    /// "Start of line" means the byte at offset 0 of the payload, or any byte immediately following a LF.
+    private func writeDotStuffed(_ data: Data, to out: inout ByteBuffer) {
+        var atStartOfLine = true
+        for byte in data {
+            if atStartOfLine && byte == 0x2E /* . */ {
+                out.writeInteger(UInt8(0x2E))
+            }
+            out.writeInteger(byte)
+            atStartOfLine = byte == 0x0A
+        }
+    }
+
     func encode(data: OutboundIn, out: inout ByteBuffer) throws {
         func writeLine(_ line: String, lineEndings: Int = 1) {
             out.writeString(line + String(repeating: "\r\n", count: lineEndings))
@@ -167,6 +185,12 @@ struct SMTPRequestEncoder: MessageToByteEncoder {
             }
 
             out.writeString("\r\n.") // second \r\n is added at the very end of the function
+        case .transferRawData(let messageData):
+            writeDotStuffed(messageData, to: &out)
+            if !endsWithCRLF(messageData) {
+                out.writeString("\r\n")
+            }
+            out.writeString(".") // final \r\n is added at the very end of the function
         case .quit:
             out.writeString("QUIT")
         }

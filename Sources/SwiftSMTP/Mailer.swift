@@ -25,8 +25,8 @@ fileprivate extension Configuration.Server {
 
 /// A Mailer is responsible for opening server connections and dispatching emails.
 public final class Mailer: Sendable {
-    private struct ScheduledEmail: Sendable {
-        let email: Email
+    private struct ScheduledSend: Sendable {
+        let sendJob: SendJob
         let promise: EventLoopPromise<Void>
     }
 
@@ -42,7 +42,7 @@ public final class Mailer: Sendable {
     private let connectionsSemaphore: DispatchSemaphore?
     private let senderQueue = DispatchQueue(label: "SMTP Mailer Sender Queue")
 
-    private let emailsStack = NIOLockedValueBox(Array<ScheduledEmail>())
+    private let sendsStack = NIOLockedValueBox(Array<ScheduledSend>())
 
     /// Creates a new mailer with the given parameters.
     /// - Parameters:
@@ -67,15 +67,15 @@ public final class Mailer: Sendable {
         }
     }
 
-    private func pushEmail(_ email: ScheduledEmail) {
-        emailsStack.withLockedValue { $0.append(email) }
+    private func pushSend(_ scheduled: ScheduledSend) {
+        sendsStack.withLockedValue { $0.append(scheduled) }
     }
 
-    private func popEmail() -> ScheduledEmail? {
-        emailsStack.withLockedValue { $0.isEmpty ? nil : $0.removeFirst() }
+    private func popSend() -> ScheduledSend? {
+        sendsStack.withLockedValue { $0.isEmpty ? nil : $0.removeFirst() }
     }
 
-    private func connectBootstrap(sending email: ScheduledEmail) {
+    private func connectBootstrap(sending scheduled: ScheduledSend) {
         let bootstrap = ClientBootstrap(group: group)
             .channelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .connectTimeout(configuration.connectionTimeOut)
@@ -95,7 +95,7 @@ public final class Mailer: Sendable {
                             base64EncodeAllMessages: configuration.featureFlags.contains(.base64EncodeAllMessages),
                             base64EncodingOptions: base64Options
                         )),
-                        SMTPHandler(configuration: configuration, email: email.email, allDonePromise: email.promise),
+                        SMTPHandler(configuration: configuration, sendJob: scheduled.sendJob, allDonePromise: scheduled.promise),
                     ]
                     if let logger = transmissionLogger {
                         func makeLogHandler<Logger: SMTPLogger>(_ logger: Logger) -> LogDuplexHandler<Logger> {
@@ -114,8 +114,8 @@ public final class Mailer: Sendable {
                 }
             }
         let connectionFuture = bootstrap.connect(host: configuration.server.hostname, port: configuration.server.port)
-        connectionFuture.cascadeFailure(to: email.promise)
-        email.promise.futureResult.whenComplete { [weak self] _ in
+        connectionFuture.cascadeFailure(to: scheduled.promise)
+        scheduled.promise.futureResult.whenComplete { [weak self] _ in
             connectionFuture.whenSuccess { $0.close(mode: .all, promise: nil) }
             guard let self else { return }
             self.connectionsSemaphore?.signal()
@@ -124,7 +124,7 @@ public final class Mailer: Sendable {
     }
 
     private func scheduleMailDelivery() {
-        guard let next = popEmail() else { return }
+        guard let next = popSend() else { return }
         senderQueue.async { [weak self] in
             self?.connectionsSemaphore?.wait()
             self?.connectBootstrap(sending: next)
@@ -132,9 +132,9 @@ public final class Mailer: Sendable {
     }
 
     @usableFromInline
-    func _sendFuture(for email: Email) -> EventLoopFuture<Void> {
+    func _sendFuture(for sendJob: SendJob) -> EventLoopFuture<Void> {
         let promise = group.next().makePromise(of: Void.self)
-        pushEmail(ScheduledEmail(email: email, promise: promise))
+        pushSend(ScheduledSend(sendJob: sendJob, promise: promise))
         scheduleMailDelivery()
         return promise.futureResult
     }
@@ -144,13 +144,13 @@ public final class Mailer: Sendable {
     /// - Returns: A future that will complete with the result of sending the email.
     @inlinable
     public func send(_ email: Email) -> EventLoopFuture<Void> {
-        _sendFuture(for: email)
+        _sendFuture(for: SendJob(email: email))
     }
 
     /// Schedules an email for delivery. Returns when once the email is successfully sent, or throws any error that occurrs during sending.
     /// - Parameter email: The email to send.
     public func send(_ email: Email) async throws {
-        try await _sendFuture(for: email).get()
+        try await send(email).get()
     }
 }
 

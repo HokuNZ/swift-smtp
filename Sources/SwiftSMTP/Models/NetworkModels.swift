@@ -14,3 +14,23 @@ enum SMTPRequest: Sendable {
 }
 
 typealias SMTPResponse = Result<(Int, String), ServerError>
+
+@usableFromInline
+struct SendJob: Sendable {
+    enum Payload: Sendable {
+        case email(Email)
+    }
+
+    var sender: String
+    var recipients: Array<String>
+    var payload: Payload
+}
+
+extension SendJob {
+    @usableFromInline
+    init(email: Email) {
+        self.init(sender: email.sender.emailAddress,
+                  recipients: email.allRecipients.map(\.emailAddress),
+                  payload: .email(email))
+    }
+}
